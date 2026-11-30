@@ -30,10 +30,14 @@ If none of them is in the list, it uses English. On Android 13+, a language
 chosen for this app in **Settings > Apps > Ripple Effect > Language** takes
 priority over the phone's list.
 
+The language dropdown at the top of the Report tab (from a separate user story)
+starts on the language chosen above. Picking another language there switches
+the app to it until the app is closed; the pick is not saved yet.
+
 Any other language (for example French, Amharic, Kinyarwanda or K'iche') is
 **not supported** and shows English. To add one, create
 `app/src/main/res/values-xx/strings.xml` with every key, and add `xx` to
-`res/xml/locales_config.xml` and to `localeFilters` in `app/build.gradle.kts`.
+`res/xml/locales_config.xml` and to `localeFilters` in `app/build.gradle.kts`, and add it to `AppLanguage` in `MainActivity.kt` so it appears in the dropdown.
 `StringResourcesTest` fails if any of the three lists disagree.
 
 ## Documentation

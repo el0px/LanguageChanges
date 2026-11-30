@@ -9,6 +9,7 @@
     <string name="logo_content_description">Logotipo de Ripple Effect</string>
     <string name="retry_message">No se pudieron cargar los recursos de red</string>
     <string name="retry">Reintentar</string>
+    <string name="greeting">Hola, ¿cómo estás?</string>
     <string name="tab_report">Informe</string>
     <string name="tab_table">Tabla</string>
     <string name="send">Enviar</string>

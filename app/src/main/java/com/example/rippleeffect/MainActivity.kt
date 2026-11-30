@@ -3,6 +3,7 @@ package com.example.rippleeffect
 import android.content.ClipData
 import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
@@ -29,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
@@ -79,6 +81,27 @@ enum class Currency(val code: String, val symbol: String, @StringRes val nameRes
     HNL("HNL", "L", R.string.currency_hnl)
 }
 enum class AppLifecycle { INITIALIZING, READY, ERROR }
+
+// ==================== DROPDOWN LANGUAGE SELECTOR ====================
+// Languages the app supports; tag must match the values-xx folder.
+// English comes first: it is the fallback when none of the phone's languages is supported.
+enum class AppLanguage(val tag: String, val nativeName: String) {
+    ENGLISH("en", "English"),
+    SPANISH("es", "Español"),
+    SWAHILI("sw", "Kiswahili"),
+    PORTUGUESE("pt", "Português");
+
+    companion object {
+        fun fromTag(tag: String) = entries.firstOrNull { it.tag == tag } ?: ENGLISH
+
+        // The supported language the screen is shown in for this configuration:
+        // the first of the phone's languages the app has, otherwise English.
+        fun resolve(config: Configuration): AppLanguage {
+            val match = config.locales.getFirstMatch(entries.map { it.tag }.toTypedArray())
+            return fromTag(match?.language ?: ENGLISH.tag)
+        }
+    }
+}
 
 // ==================== DATA TABLE MODELS ====================
 data class SubmittedEntry(
@@ -150,11 +173,35 @@ fun RippleEffectTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = lightColorScheme(primary = AppColors.Primary, background = AppColors.Background, surface = AppColors.Surface), content = content)
 }
 
+// Makes stringResource() inside content use the language picked in the dropdown.
+// null = no pick yet, so the app follows the phone's language (user story 02).
+@Composable
+fun ProvideAppLanguage(languageTag: String?, content: @Composable () -> Unit) {
+    if (languageTag == null) {
+        content()
+        return
+    }
+    val baseContext = LocalContext.current
+    val baseConfig = LocalConfiguration.current
+    val localizedConfig = remember(languageTag, baseConfig) {
+        Configuration(baseConfig).apply { setLocale(Locale.forLanguageTag(languageTag)) }
+    }
+    val localizedContext = remember(localizedConfig) {
+        baseContext.createConfigurationContext(localizedConfig)
+    }
+    CompositionLocalProvider(
+        LocalConfiguration provides localizedConfig,
+        LocalContext provides localizedContext,
+        content = content
+    )
+}
+
 @Composable
 fun RippleEffectApp() {
     var lifecycleState by remember { mutableStateOf(AppLifecycle.INITIALIZING) }
     var loadVersion by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableIntStateOf(0) }
+    var language by remember { mutableStateOf<String?>(null) }
     val accountingEntries = remember { mutableStateListOf<AccountingEntry>() }
     val savedReports = remember { mutableStateListOf(
         SavedReport(name = "Annual Audit", dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "John Doe", content = "Initial report content..."),
@@ -189,16 +236,19 @@ fun RippleEffectApp() {
         }
     }
 
-    Crossfade(targetState = lifecycleState, label = "AppTransition") { state ->
-        when (state) {
-            AppLifecycle.INITIALIZING -> LoadingScreen()
-            AppLifecycle.ERROR -> RetryScreen { loadVersion += 1 }
-            AppLifecycle.READY -> MainContent(
-                selectedTab = selectedTab, onTabSelected = { selectedTab = it },
-                entries = accountingEntries, reports = savedReports,
-                submittedEntries = submittedEntries,
-                entryStore = entryStore
-            )
+    ProvideAppLanguage(language) {
+        Crossfade(targetState = lifecycleState, label = "AppTransition") { state ->
+            when (state) {
+                AppLifecycle.INITIALIZING -> LoadingScreen()
+                AppLifecycle.ERROR -> RetryScreen { loadVersion += 1 }
+                AppLifecycle.READY -> MainContent(
+                    selectedTab = selectedTab, onTabSelected = { selectedTab = it },
+                    onLanguageChange = { language = it },
+                    entries = accountingEntries, reports = savedReports,
+                    submittedEntries = submittedEntries,
+                    entryStore = entryStore
+                )
+            }
         }
     }
 }
@@ -222,6 +272,7 @@ fun RetryScreen(onRetry: () -> Unit) {
 fun MainContent(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
+    onLanguageChange: (String) -> Unit,
     entries: MutableList<AccountingEntry>,
     reports: MutableList<SavedReport>,
     submittedEntries: MutableList<SubmittedEntry>,
@@ -359,6 +410,7 @@ fun MainContent(
         Box(modifier = Modifier.padding(padding).fillMaxSize().background(AppColors.Background)) {
             when (selectedTab) {
                 0 -> WaterSalesAccountingScreen(
+                    onLanguageChange = onLanguageChange,
                     entries = entries,
                     onReportSubmit = { newReport, currentEntries, currency ->
                         reports.add(0, newReport)
@@ -416,6 +468,7 @@ fun MainContent(
 // ==================== FEATURE: WATER SALES ACCOUNTING (ITEMS TAB) ====================
 @Composable
 fun WaterSalesAccountingScreen(
+    onLanguageChange: (String) -> Unit,
     entries: MutableList<AccountingEntry>,
     onReportSubmit: (SavedReport, List<AccountingEntry>, Currency) -> Unit
 ) {
@@ -428,6 +481,34 @@ fun WaterSalesAccountingScreen(
     val context = LocalContext.current
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                var menuOpen by remember { mutableStateOf(false) }
+                // Shows the language actually on screen: the dropdown pick, or the phone's language before any pick.
+                val current = AppLanguage.resolve(LocalConfiguration.current)
+                Box {
+                    OutlinedButton(onClick = { menuOpen = true }) {
+                        Icon(Icons.Default.Language, null, Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(current.nativeName)
+                        Icon(Icons.Default.ArrowDropDown, null)
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        AppLanguage.entries.forEach { lang ->
+                            DropdownMenuItem(
+                                text = { Text(lang.nativeName) },
+                                onClick = { onLanguageChange(lang.tag); menuOpen = false },
+                                leadingIcon = if (lang == current) {
+                                    { Icon(Icons.Default.Check, null, tint = AppColors.Primary) }
+                                } else null
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.greeting), color = AppColors.TextSecondary, fontSize = 14.sp)
+            }
+        }
         item { Text(stringResource(R.string.water_sales_accounting), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary) }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
