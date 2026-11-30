@@ -64,7 +64,7 @@ fun AccountScreen(community: Community, onSignedIn: () -> Unit, onBack: () -> Un
         ) {
             Image(
                 painter = painterResource(R.drawable.ripple_logo),
-                contentDescription = stringResource(R.string.logo_description),
+                contentDescription = stringResource(R.string.logo_content_description),
                 modifier = Modifier.size(64.dp).clip(RoundedCornerShape(14.dp)).background(Color.White).padding(8.dp)
             )
             Spacer(Modifier.height(12.dp))
