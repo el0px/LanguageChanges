@@ -7,10 +7,11 @@ import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.annotation.StringRes
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
@@ -81,15 +82,24 @@ enum class Currency(val code: String, val symbol: String, @StringRes val nameRes
 }
 enum class AppLifecycle { INITIALIZING, READY, ERROR }
 
-// ==================== NEW DROPDOWN LANGUAGE SELECTOR ====================
-// languages the app supports; tag must match the values-xx folder
+// ==================== DROPDOWN LANGUAGE SELECTOR ====================
+// Languages the app supports; tag must match the values-xx folder.
+// English comes first: it is the fallback when none of the phone's languages is supported.
 enum class AppLanguage(val tag: String, val nativeName: String) {
     ENGLISH("en", "English"),
     SPANISH("es", "Español"),
-    SWAHILI("sw", "Kiswahili");
+    SWAHILI("sw", "Kiswahili"),
+    PORTUGUESE("pt", "Português");
 
     companion object {
         fun fromTag(tag: String) = entries.firstOrNull { it.tag == tag } ?: ENGLISH
+
+        // The supported language the screen is shown in for this configuration:
+        // the first of the phone's languages the app has, otherwise English.
+        fun resolve(config: Configuration): AppLanguage {
+            val match = config.locales.getFirstMatch(entries.map { it.tag }.toTypedArray())
+            return fromTag(match?.language ?: ENGLISH.tag)
+        }
     }
 }
 
@@ -137,6 +147,14 @@ data class SortConfig(
     val direction: SortDirection = SortDirection.DESCENDING
 )
 
+// Submitted entries store the language-neutral type "Sale" or "Expense"
+// (database, Data Connect, filters). Only the label shown to the user is translated.
+const val TYPE_SALE = "Sale"
+const val TYPE_EXPENSE = "Expense"
+
+@StringRes
+fun entryTypeLabelRes(type: String): Int = if (type == TYPE_EXPENSE) R.string.type_expense else R.string.type_sale
+
 // Result sealed class for email sending feedback
 sealed class EmailResult {
     object Success : EmailResult()
@@ -155,9 +173,14 @@ fun RippleEffectTheme(content: @Composable () -> Unit) {
     MaterialTheme(colorScheme = lightColorScheme(primary = AppColors.Primary, background = AppColors.Background, surface = AppColors.Surface), content = content)
 }
 
-// makes stringResource() inside content use the chosen language instead of the phone's
+// Makes stringResource() inside content use the language picked in the dropdown.
+// null = no pick yet, so the app follows the phone's language (user story 02).
 @Composable
-fun ProvideAppLanguage(languageTag: String, content: @Composable () -> Unit) {
+fun ProvideAppLanguage(languageTag: String?, content: @Composable () -> Unit) {
+    if (languageTag == null) {
+        content()
+        return
+    }
     val baseContext = LocalContext.current
     val baseConfig = LocalConfiguration.current
     val localizedConfig = remember(languageTag, baseConfig) {
@@ -178,23 +201,34 @@ fun RippleEffectApp() {
     var lifecycleState by remember { mutableStateOf(AppLifecycle.INITIALIZING) }
     var loadVersion by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableIntStateOf(0) }
-    var language by remember { mutableStateOf("en") }
+    var language by remember { mutableStateOf<String?>(null) }
     val accountingEntries = remember { mutableStateListOf<AccountingEntry>() }
     val savedReports = remember { mutableStateListOf(
         SavedReport(name = "Annual Audit", dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "John Doe", content = "Initial report content..."),
         SavedReport(name = "Q3 Summary", dateCreated = Date(System.currentTimeMillis() - 86400000), status = ReportStatus.IN_PROGRESS, owner = "Jane Smith", content = "Quarterly results...")
     ) }
     val submittedEntries = remember { mutableStateListOf<SubmittedEntry>() }
+    val appContext = LocalContext.current.applicationContext
+    val entryStore = remember { LocalEntryStore(appContext) }
 
     LaunchedEffect(loadVersion) {
         lifecycleState = AppLifecycle.INITIALIZING
         runCatching {
             delay(500)
-            val remote = Backend.fetchSubmittedEntries()
-            if (remote.isNotEmpty()) {
-                submittedEntries.clear()
-                submittedEntries.addAll(remote.sortedByDescending { it.dateCreated })
+            // The on-device database is what the report list is built from.
+            var saved = entryStore.loadAll()
+            if (saved.isEmpty()) {
+                // Nothing on this device yet (e.g. fresh install): restore from
+                // Data Connect if it is configured, and keep a local copy.
+                val remote = Backend.fetchSubmittedEntries().sortedByDescending { it.dateCreated }
+                if (remote.isNotEmpty()) {
+                    runCatching { entryStore.insertAll(remote) }
+                        .onFailure { Log.e(TAG, "Failed to cache remote entries locally", it) }
+                    saved = remote
+                }
             }
+            submittedEntries.clear()
+            submittedEntries.addAll(saved)
             lifecycleState = AppLifecycle.READY
         }.onFailure {
             Log.e(TAG, "Failed to initialize backend", it)
@@ -209,9 +243,10 @@ fun RippleEffectApp() {
                 AppLifecycle.ERROR -> RetryScreen { loadVersion += 1 }
                 AppLifecycle.READY -> MainContent(
                     selectedTab = selectedTab, onTabSelected = { selectedTab = it },
-                    language = language, onLanguageChange = { language = it },
+                    onLanguageChange = { language = it },
                     entries = accountingEntries, reports = savedReports,
-                    submittedEntries = submittedEntries
+                    submittedEntries = submittedEntries,
+                    entryStore = entryStore
                 )
             }
         }
@@ -225,7 +260,7 @@ fun LoadingScreen() { Box(Modifier.fillMaxSize().background(AppColors.Background
 fun RetryScreen(onRetry: () -> Unit) {
     Box(Modifier.fillMaxSize().background(AppColors.DarkBackground), contentAlignment = Alignment.Center) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Text(stringResource(R.string.network_error), color = Color(0xFFD0D0D0), fontSize = 16.sp)
+            Text(stringResource(R.string.retry_message), color = Color(0xFFD0D0D0), fontSize = 16.sp)
             Spacer(Modifier.height(20.dp))
             Button(onClick = onRetry, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = AppColors.RetryBlue)) { Text(stringResource(R.string.retry), fontWeight = FontWeight.Bold) }
         }
@@ -237,11 +272,11 @@ fun RetryScreen(onRetry: () -> Unit) {
 fun MainContent(
     selectedTab: Int,
     onTabSelected: (Int) -> Unit,
-    language: String,
     onLanguageChange: (String) -> Unit,
     entries: MutableList<AccountingEntry>,
     reports: MutableList<SavedReport>,
-    submittedEntries: MutableList<SubmittedEntry>
+    submittedEntries: MutableList<SubmittedEntry>,
+    entryStore: LocalEntryStore
 ) {
     val scope = rememberCoroutineScope()
     var reportToEmail by remember { mutableStateOf<SavedReport?>(null) }
@@ -253,7 +288,6 @@ fun MainContent(
     var tableSortConfig by remember { mutableStateOf(SortConfig()) }
     val context = LocalContext.current
 
-    // ── Email result feedback dialog ──────────────────────────────────────────
     // ── Email result feedback dialog ──────────────────────────────────────────
     emailResultDialogState?.let { result ->
         AlertDialog(
@@ -267,15 +301,17 @@ fun MainContent(
             },
             title = {
                 Text(
-                    if (result is EmailResult.Success) stringResource(R.string.email_draft_created)
-                    else stringResource(R.string.email_open_failed)
+                    stringResource(
+                        if (result is EmailResult.Success) R.string.email_draft_created_title
+                        else R.string.email_failed_title
+                    )
                 )
             },
             text = {
                 Text(
                     when (result) {
-                        is EmailResult.Success -> stringResource(R.string.email_draft_message)
-                        is EmailResult.Failure -> stringResource(R.string.email_prepare_failed, result.message)
+                        is EmailResult.Success -> stringResource(R.string.email_draft_created_message)
+                        is EmailResult.Failure -> stringResource(R.string.email_failed_message, result.message)
                     }
                 )
             },
@@ -290,7 +326,7 @@ fun MainContent(
     // ── Email address input dialog ────────────────────────────────────────────
     if (reportToEmail != null) {
         var emailInput by remember { mutableStateOf("") }
-        var emailInvalid by remember { mutableStateOf(false) }
+        var emailError by remember { mutableStateOf<String?>(null) }
 
         AlertDialog(
             onDismissRequest = { reportToEmail = null; entriesToEmail = null },
@@ -301,12 +337,10 @@ fun MainContent(
                     Spacer(Modifier.height(8.dp))
                     OutlinedTextField(
                         value = emailInput,
-                        onValueChange = { emailInput = it; emailInvalid = false },
+                        onValueChange = { emailInput = it; emailError = null },
                         label = { Text(stringResource(R.string.email_label)) },
-                        isError = emailInvalid,
-                        supportingText = if (emailInvalid) {
-                            { Text(stringResource(R.string.invalid_email), color = AppColors.ErrorRed) }
-                        } else null,
+                        isError = emailError != null,
+                        supportingText = emailError?.let { { Text(it, color = AppColors.ErrorRed) } },
                         modifier = Modifier.fillMaxWidth(),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
                     )
@@ -317,7 +351,7 @@ fun MainContent(
                     // Basic email validation
                     val trimmed = emailInput.trim()
                     if (trimmed.isBlank() || !android.util.Patterns.EMAIL_ADDRESS.matcher(trimmed).matches()) {
-                        emailInvalid = true
+                        emailError = context.getString(R.string.invalid_email)
                         return@Button
                     }
                     reportToEmail?.let { report ->
@@ -347,53 +381,69 @@ fun MainContent(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Image(
-                            painter = painterResource(id = R.drawable.ripple_logo), // Make sure this matches your file name
-                            contentDescription = stringResource(R.string.logo_description),
-                            modifier = Modifier.size(24.dp)
-                        )
-                        Spacer(Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 18.sp
-                        )
-                    }
-                },
+                title = { 
+    Row(verticalAlignment = Alignment.CenterVertically) { 
+        Image(
+            painter = painterResource(id = R.drawable.ripple_logo), // Make sure this matches your file name
+            contentDescription = stringResource(R.string.logo_content_description),
+            modifier = Modifier.size(24.dp)
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = stringResource(R.string.app_name),
+            fontWeight = FontWeight.SemiBold, 
+            fontSize = 18.sp
+        ) 
+    } 
+},
                 actions = { Box(Modifier.padding(end = 16.dp).size(32.dp).clip(CircleShape).background(AppColors.UserIconBg), contentAlignment = Alignment.Center) { Text("e", color = AppColors.UserIconText, fontWeight = FontWeight.Bold) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.Surface)
             )
         },
         bottomBar = {
             NavigationBar(containerColor = AppColors.Surface, tonalElevation = 0.dp) {
-                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.report)) }, selected = selectedTab == 0, onClick = { onTabSelected(0) })
-                NavigationBarItem(icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.tab_categories)) }, selected = selectedTab == 1, onClick = { onTabSelected(1) })
+                NavigationBarItem(icon = { Icon(Icons.Default.List, null) }, label = { Text(stringResource(R.string.tab_report)) }, selected = selectedTab == 0, onClick = { onTabSelected(0) })
+                NavigationBarItem(icon = { Icon(Icons.Default.Folder, null) }, label = { Text(stringResource(R.string.tab_table)) }, selected = selectedTab == 1, onClick = { onTabSelected(1) })
             }
         }
     ) { padding ->
         Box(modifier = Modifier.padding(padding).fillMaxSize().background(AppColors.Background)) {
             when (selectedTab) {
                 0 -> WaterSalesAccountingScreen(
-                    language = language,
                     onLanguageChange = onLanguageChange,
                     entries = entries,
                     onReportSubmit = { newReport, currentEntries, currency ->
                         reports.add(0, newReport)
-                        scope.launch {
-                            Backend.saveSubmittedEntries(currentEntries, currency)
-                        }
                         currentCurrency = currency
                         entriesToEmail = currentEntries
                         reportToEmail = newReport
-                        currentEntries.forEach { entry ->
-                            submittedEntries.add(0, SubmittedEntry(
+                        val now = System.currentTimeMillis()
+                        // One millisecond apart so the newest-first order on screen is the
+                        // same after a restart (last entry added shows at the top).
+                        val newEntries = currentEntries.mapIndexed { index, entry ->
+                            SubmittedEntry(
                                 description = entry.type,
                                 amount = entry.amount,
                                 currency = currency,
-                                type = if (entry.isExpense) "Expense" else "Sale"
-                            ))
+                                type = if (entry.isExpense) TYPE_EXPENSE else TYPE_SALE,
+                                dateCreated = Date(now + index)
+                            )
+                        }
+                        scope.launch {
+                            // Save on the device first so the entries survive closing the app.
+                            runCatching { entryStore.insertAll(newEntries) }.onFailure {
+                                Log.e(TAG, "Failed to save submitted entries", it)
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.save_failed),
+                                    Toast.LENGTH_LONG
+                                ).show()
+                            }
+                            // Newest first, matching the order loadAll() returns.
+                            submittedEntries.addAll(0, newEntries.asReversed())
+                        }
+                        scope.launch {
+                            Backend.saveSubmittedEntries(currentEntries, currency)
                         }
                         onTabSelected(1)
                     }
@@ -418,24 +468,24 @@ fun MainContent(
 // ==================== FEATURE: WATER SALES ACCOUNTING (ITEMS TAB) ====================
 @Composable
 fun WaterSalesAccountingScreen(
-    language: String,
     onLanguageChange: (String) -> Unit,
     entries: MutableList<AccountingEntry>,
     onReportSubmit: (SavedReport, List<AccountingEntry>, Currency) -> Unit
 ) {
-    val context = LocalContext.current
     var selectedCurrency by remember { mutableStateOf(Currency.USD) }
     val cost = entries.filter { it.isExpense }.sumOf { it.amount }
     val income = entries.filter { !it.isExpense }.sumOf { it.amount }
     var summaryReport by remember { mutableStateOf("") }
     var entryType by remember { mutableStateOf("") }
     var entryAmount by remember { mutableStateOf("") }
+    val context = LocalContext.current
 
     LazyColumn(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         item {
             Row(modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 var menuOpen by remember { mutableStateOf(false) }
-                val current = AppLanguage.fromTag(language)
+                // Shows the language actually on screen: the dropdown pick, or the phone's language before any pick.
+                val current = AppLanguage.resolve(LocalConfiguration.current)
                 Box {
                     OutlinedButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Default.Language, null, Modifier.size(18.dp))
@@ -459,11 +509,11 @@ fun WaterSalesAccountingScreen(
                 Text(stringResource(R.string.greeting), color = AppColors.TextSecondary, fontSize = 14.sp)
             }
         }
-        item { Text(stringResource(R.string.water_sales_title), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary) }
+        item { Text(stringResource(R.string.water_sales_accounting), fontSize = 26.sp, fontWeight = FontWeight.Bold, color = AppColors.TextPrimary) }
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                AccountingSummaryCard(Modifier.weight(1f), stringResource(R.string.costs), cost, selectedCurrency, isExpense = true, Color(0xFFFEE2E2), Color(0xFF991B1B))
-                AccountingSummaryCard(Modifier.weight(1f), stringResource(R.string.profit), income, selectedCurrency, isExpense = false, Color(0xFFDCFCE7), Color(0xFF166534))
+                AccountingSummaryCard(Modifier.weight(1f), stringResource(R.string.costs), stringResource(R.string.badge_expenses), cost, selectedCurrency, Color(0xFFFEE2E2), Color(0xFF991B1B))
+                AccountingSummaryCard(Modifier.weight(1f), stringResource(R.string.profit), stringResource(R.string.badge_income), income, selectedCurrency, Color(0xFFDCFCE7), Color(0xFF166534))
             }
         }
         item {
@@ -498,8 +548,8 @@ fun WaterSalesAccountingScreen(
                             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(entry.type, Modifier.weight(1f), fontSize = 14.sp)
                                 Text("${selectedCurrency.symbol}${entry.amount}", fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                                IconButton(onClick = { entryType = entry.type; entryAmount = entry.amount.toString(); entries.remove(entry) }) { Icon(Icons.Default.Edit, null, Modifier.size(18.dp)) }
-                                IconButton(onClick = { entries.remove(entry) }) { Icon(Icons.Default.Delete, null, Modifier.size(18.dp), tint = AppColors.ErrorRed) }
+                                IconButton(onClick = { entryType = entry.type; entryAmount = entry.amount.toString(); entries.remove(entry) }) { Icon(Icons.Default.Edit, stringResource(R.string.edit), Modifier.size(18.dp)) }
+                                IconButton(onClick = { entries.remove(entry) }) { Icon(Icons.Default.Delete, stringResource(R.string.delete), Modifier.size(18.dp), tint = AppColors.ErrorRed) }
                             }
                         }
                     }
@@ -515,9 +565,9 @@ fun WaterSalesAccountingScreen(
                     }
                     Spacer(Modifier.height(16.dp))
                     Column(Modifier.fillMaxWidth().background(AppColors.CardBackground, RoundedCornerShape(8.dp)).padding(16.dp)) {
-                        ReportRow(stringResource(R.string.total_costs_label), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", cost)}")
-                        ReportRow(stringResource(R.string.total_profit_label), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", income)}")
-                        ReportRow(stringResource(R.string.net_benefit_label), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", income - cost)}")
+                        ReportRow(stringResource(R.string.total_costs), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", cost)}")
+                        ReportRow(stringResource(R.string.total_profit), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", income)}")
+                        ReportRow(stringResource(R.string.net_benefit), "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", income - cost)}")
                         if (entries.isNotEmpty()) {
                             Spacer(Modifier.height(16.dp)); Text(stringResource(R.string.breakdown), fontWeight = FontWeight.Bold)
                             entries.forEach { entry -> Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) { Text(entry.type, fontSize = 12.sp, color = AppColors.TextSecondary); Text("${if (entry.isExpense) "-" else "+"}${selectedCurrency.symbol}${entry.amount}", fontSize = 12.sp, color = if (entry.isExpense) AppColors.ErrorRed else AppColors.SuccessGreen) } }
@@ -529,7 +579,7 @@ fun WaterSalesAccountingScreen(
         item {
             Card(modifier = Modifier.fillMaxWidth(), border = BorderStroke(1.dp, AppColors.Border), colors = CardDefaults.cardColors(containerColor = AppColors.Surface)) {
                 Column(modifier = Modifier.padding(16.dp)) {
-                    Text(stringResource(R.string.summary_optional), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.summary_report_optional), fontWeight = FontWeight.Bold)
                     OutlinedTextField(value = summaryReport, onValueChange = { summaryReport = it }, placeholder = { Text(stringResource(R.string.summary_placeholder)) }, modifier = Modifier.fillMaxWidth().height(100.dp).padding(top = 8.dp))
                 }
             }
@@ -537,20 +587,18 @@ fun WaterSalesAccountingScreen(
         item {
             Button(
                 onClick = {
-                    // onClick isn't @Composable, so use context.getString instead of stringResource
-                    fun money(value: Double) = "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", value)}"
+                    val money = { value: Double -> "${selectedCurrency.symbol}${String.format(Locale.US, "%.2f", value)}" }
                     val reportContent = buildString {
-                        append(context.getString(R.string.report_content_header)).append("\n")
-                        append(context.getString(R.string.report_total_costs, money(cost))).append("\n")
-                        append(context.getString(R.string.report_total_profit, money(income))).append("\n")
-                        append(context.getString(R.string.report_net, money(income - cost))).append("\n\n")
+                        append(context.getString(R.string.report_accounting_summary)).append("\n")
+                        append("${context.getString(R.string.total_costs)} ${money(cost)}\n")
+                        append("${context.getString(R.string.total_profit)} ${money(income)}\n")
+                        append("${context.getString(R.string.report_net)} ${money(income - cost)}\n\n")
                         append(context.getString(R.string.report_breakdown)).append("\n")
                         entries.forEach { append("- ${it.type}: ${if (it.isExpense) "-" else "+"}${selectedCurrency.symbol}${it.amount}\n") }
-                        append("\n").append(context.getString(R.string.report_user_summary)).append("\n").append(summaryReport)
+                        append("\n").append(context.getString(R.string.report_user_summary)).append("\n$summaryReport")
                     }
-                    val datePart = SimpleDateFormat(context.getString(R.string.report_date_pattern), Locale.US).format(Date())
                     val newReport = SavedReport(
-                        name = context.getString(R.string.report_name, datePart),
+                        name = context.getString(R.string.report_name, SimpleDateFormat(context.getString(R.string.report_date_pattern), Locale.US).format(Date())),
                         dateCreated = Date(),
                         status = ReportStatus.COMPLETED,
                         owner = "Current User",
@@ -599,7 +647,7 @@ fun sendEmailWithReport(
             val csvContent = buildString {
                 append("Description,Amount,Currency,Type\n")
                 entries.forEach {
-                    append("${it.type},${it.amount},${currency.code},${if (it.isExpense) "Expense" else "Sale"}\n")
+                    append("${it.type},${it.amount},${currency.code},${if (it.isExpense) TYPE_EXPENSE else TYPE_SALE}\n")
                 }
             }
             val csvFile = File(cachePath, "$sanitizedFileName.csv")
@@ -656,19 +704,18 @@ fun sendEmailWithReport(
 
     } catch (e: Exception) {
         Log.e(TAG, "Error sending email", e)
-        EmailResult.Failure(e.localizedMessage ?: "Unknown error. Ensure FileProvider is configured.")
+        EmailResult.Failure(e.localizedMessage ?: context.getString(R.string.unknown_error))
     }
 }
-
 @Composable
-fun AccountingSummaryCard(modifier: Modifier, title: String, amount: Double, currency: Currency, isExpense: Boolean, bgColor: Color, textColor: Color) {
+fun AccountingSummaryCard(modifier: Modifier, title: String, badge: String, amount: Double, currency: Currency, bgColor: Color, textColor: Color) {
     Card(modifier = modifier, border = BorderStroke(1.dp, AppColors.Border), colors = CardDefaults.cardColors(containerColor = AppColors.Surface)) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(title, fontSize = 14.sp, color = AppColors.TextSecondary)
             Text("${currency.symbol}${String.format(Locale.US, "%.2f", amount)}", fontSize = 24.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
             Box(Modifier.background(bgColor, RoundedCornerShape(16.dp)).padding(horizontal = 10.dp, vertical = 4.dp)) {
-                Text(stringResource(if (isExpense) R.string.badge_expenses else R.string.badge_income), fontSize = 12.sp, color = textColor, fontWeight = FontWeight.Medium)
+                Text(badge, fontSize = 12.sp, color = textColor, fontWeight = FontWeight.Medium)
             }
         }
     }
@@ -682,7 +729,6 @@ fun ReportRow(label: String, value: String) {
 // ==================== FEATURE: CATEGORIES WITH ADVANCED EDITOR ====================
 @Composable
 fun CategoriesWithReportsScreen(reports: MutableList<SavedReport>, onReportCompleted: (SavedReport) -> Unit) {
-    val context = LocalContext.current
     var selectedReport by remember { mutableStateOf<SavedReport?>(null) }
     var reportToDelete by remember { mutableStateOf<SavedReport?>(null) }
 
@@ -696,8 +742,9 @@ fun CategoriesWithReportsScreen(reports: MutableList<SavedReport>, onReportCompl
             }
         )
     } else {
+        val untitledReport = stringResource(R.string.untitled_report)
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
-            Button(onClick = { val newReport = SavedReport(name = context.getString(R.string.untitled_report), dateCreated = Date(), status = ReportStatus.IN_PROGRESS, owner = "Current User"); reports.add(0, newReport); selectedReport = newReport },
+            Button(onClick = { val newReport = SavedReport(name = untitledReport, dateCreated = Date(), status = ReportStatus.IN_PROGRESS, owner = "Current User"); reports.add(0, newReport); selectedReport = newReport },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), colors = ButtonDefaults.buttonColors(containerColor = AppColors.Primary)) { Icon(Icons.Default.Add, null); Spacer(Modifier.width(8.dp)); Text(stringResource(R.string.add_new_report)) }
             Text(stringResource(R.string.saved_reports), fontSize = 20.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 12.dp))
             LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) { items(reports) { report -> ReportCardItem(report = report, onClick = { selectedReport = report }, onLongClick = { reportToDelete = report }) } }
@@ -760,7 +807,7 @@ fun ReportEditorView(report: SavedReport, onExit: () -> Unit, onComplete: () -> 
             if (isEditMode) {
                 OutlinedTextField(value = reportName, onValueChange = { reportName = it; report.name = it }, label = { Text(stringResource(R.string.report_title_label)) }, modifier = Modifier.fillMaxWidth())
                 Spacer(Modifier.height(16.dp))
-                OutlinedTextField(value = reportContent, onValueChange = { reportContent = it; report.content = it }, placeholder = { Text(stringResource(R.string.report_body_placeholder)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 400.dp),
+                OutlinedTextField(value = reportContent, onValueChange = { reportContent = it; report.content = it }, placeholder = { Text(stringResource(R.string.start_typing)) }, modifier = Modifier.fillMaxWidth().heightIn(min = 400.dp),
                     textStyle = androidx.compose.ui.text.TextStyle(fontSize = fontSize.sp, fontWeight = if (isBold) FontWeight.Bold else FontWeight.Normal, fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal, textDecoration = if (isUnderline) TextDecoration.Underline else TextDecoration.None))
             } else { Text(reportName, fontSize = 24.sp, fontWeight = FontWeight.Bold); Spacer(Modifier.height(16.dp)); Text(reportContent, fontSize = fontSize.sp) }
         }
@@ -774,18 +821,8 @@ fun ReportEditorView(report: SavedReport, onExit: () -> Unit, onComplete: () -> 
 @Composable
 fun StatusBadge(status: ReportStatus) {
     val color = if (status == ReportStatus.COMPLETED) AppColors.SuccessGreen else AppColors.WarningYellow
-    val label = when (status) {
-        ReportStatus.COMPLETED -> R.string.status_completed
-        ReportStatus.IN_PROGRESS -> R.string.status_in_progress
-        ReportStatus.DRAFT -> R.string.status_draft
-    }
-    Box(Modifier.background(color.copy(0.1f), RoundedCornerShape(16.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) { Text(stringResource(label), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+    Box(Modifier.background(color.copy(0.1f), RoundedCornerShape(16.dp)).padding(horizontal = 8.dp, vertical = 4.dp)) { Text(stringResource(if (status == ReportStatus.COMPLETED) R.string.status_completed else R.string.status_in_progress), color = color, fontSize = 12.sp, fontWeight = FontWeight.Bold) }
 }
-
-// stored type stays "Expense"/"Sale"; this is only for showing it on screen
-@Composable
-fun typeLabel(type: String): String =
-    stringResource(if (type == "Expense") R.string.type_expense else R.string.type_sale)
 
 // ==================== FEATURE: DATA TABLE (REPORTS TAB) ====================
 
@@ -859,7 +896,7 @@ fun applySorting(entries: List<SubmittedEntry>, cfg: SortConfig): List<Submitted
     return if (cfg.direction == SortDirection.ASCENDING) entries.sortedWith(cmp) else entries.sortedWith(cmp.reversed())
 }
 
-@OptIn(ExperimentalComposeUiApi::class)
+@OptIn(ExperimentalComposeUiApi::class) // pluralStringResource is experimental in older Compose UI versions
 @Composable
 fun DataTableScreen(
     submittedEntries: List<SubmittedEntry>,
@@ -869,17 +906,17 @@ fun DataTableScreen(
     onSortConfigChanged: (SortConfig) -> Unit,
     onEmailRequest: (SavedReport, List<AccountingEntry>, Currency) -> Unit
 ) {
-    val context = LocalContext.current
     var showFilters by remember { mutableStateOf(false) }
     val dateFormat = remember { SimpleDateFormat("MM/dd/yyyy HH:mm", Locale.US) }
     val filteredEntries = applyFilters(submittedEntries, filters)
     val sortedEntries = applySorting(filteredEntries, sortConfig)
     val horizontalScrollState = rememberScrollState()
+    val context = LocalContext.current
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
         // Title row
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(R.string.data_table_title), fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.data_table), fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { showFilters = !showFilters }) {
                     Icon(Icons.Default.FilterList, null, Modifier.size(18.dp))
@@ -896,19 +933,18 @@ fun DataTableScreen(
                     onClick = {
                         if (sortedEntries.isNotEmpty()) {
                             val reportContent = buildString {
-                                append(context.getString(R.string.export_header)).append("\n")
+                                append(context.getString(R.string.export_title)).append("\n")
                                 append(context.getString(R.string.export_generated, dateFormat.format(Date()))).append("\n")
                                 append(context.getString(R.string.export_records, sortedEntries.size)).append("\n\n")
                                 sortedEntries.forEach { e ->
-                                    append("${e.description} | ${e.currency.symbol}${String.format(Locale.US, "%.2f", e.amount)} | ${e.currency.code} | ${e.type} | ${dateFormat.format(e.dateCreated)}\n")
+                                    append("${e.description} | ${e.currency.symbol}${String.format(Locale.US, "%.2f", e.amount)} | ${e.currency.code} | ${context.getString(entryTypeLabelRes(e.type))} | ${dateFormat.format(e.dateCreated)}\n")
                                 }
                             }
-                            val datePart = SimpleDateFormat(context.getString(R.string.report_date_pattern), Locale.US).format(Date())
                             val report = SavedReport(
-                                name = context.getString(R.string.export_name, datePart),
+                                name = context.getString(R.string.export_name, SimpleDateFormat(context.getString(R.string.report_date_pattern), Locale.US).format(Date())),
                                 dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "Current User", content = reportContent
                             )
-                            val acctEntries = sortedEntries.map { AccountingEntry(type = it.description, amount = it.amount, isExpense = it.type == "Expense") }
+                            val acctEntries = sortedEntries.map { AccountingEntry(type = it.description, amount = it.amount, isExpense = it.type == TYPE_EXPENSE) }
                             val currency = sortedEntries.firstOrNull()?.currency ?: Currency.USD
                             onEmailRequest(report, acctEntries, currency)
                         }
@@ -931,7 +967,9 @@ fun DataTableScreen(
 
         // Record count
         Text(
-            pluralStringResource(R.plurals.record_count, sortedEntries.size, sortedEntries.size),
+            // Zero has its own string: Portuguese and French plural rules treat 0 as singular.
+            if (sortedEntries.isEmpty()) stringResource(R.string.records_zero)
+            else pluralStringResource(R.plurals.records_count, sortedEntries.size, sortedEntries.size),
             fontSize = 12.sp, color = AppColors.TextSecondary, modifier = Modifier.padding(vertical = 8.dp)
         )
 
@@ -968,7 +1006,7 @@ fun DataTableScreen(
                     if (sortedEntries.isEmpty()) {
                         Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
                             Text(
-                                stringResource(R.string.no_filter_results),
+                                stringResource(R.string.no_results_filters),
                                 color = AppColors.TextSecondary, fontSize = 14.sp
                             )
                         }
@@ -984,13 +1022,13 @@ fun DataTableScreen(
                                         "${entry.currency.symbol}${String.format(Locale.US, "%.2f", entry.amount)}",
                                         Modifier.width(100.dp).padding(horizontal = 12.dp), fontSize = 13.sp,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (entry.type == "Expense") AppColors.ErrorRed else AppColors.SuccessGreen
+                                        color = if (entry.type == TYPE_EXPENSE) AppColors.ErrorRed else AppColors.SuccessGreen
                                     )
                                     Text(entry.currency.code, Modifier.width(85.dp).padding(horizontal = 12.dp), fontSize = 13.sp)
                                     Box(Modifier.width(85.dp).padding(horizontal = 12.dp)) {
-                                        val tc = if (entry.type == "Expense") AppColors.ErrorRed else AppColors.SuccessGreen
+                                        val tc = if (entry.type == TYPE_EXPENSE) AppColors.ErrorRed else AppColors.SuccessGreen
                                         Box(Modifier.background(tc.copy(0.1f), RoundedCornerShape(12.dp)).padding(horizontal = 8.dp, vertical = 2.dp)) {
-                                            Text(typeLabel(entry.type), fontSize = 11.sp, color = tc, fontWeight = FontWeight.Medium)
+                                            Text(stringResource(entryTypeLabelRes(entry.type)), fontSize = 11.sp, color = tc, fontWeight = FontWeight.Medium)
                                         }
                                     }
                                     Text(
@@ -1193,12 +1231,16 @@ fun FilterConditionRow(
                         onClick = { exp = true }, Modifier.fillMaxWidth(),
                         contentPadding = PaddingValues(horizontal = 8.dp)
                     ) {
-                        Text(if (condition.value.isBlank()) stringResource(R.string.choose) else typeLabel(condition.value), fontSize = 11.sp, maxLines = 1)
+                        Text(
+                            if (condition.value.isBlank()) stringResource(R.string.choose)
+                            else stringResource(entryTypeLabelRes(condition.value)),
+                            fontSize = 11.sp, maxLines = 1
+                        )
                     }
                     DropdownMenu(expanded = exp, onDismissRequest = { exp = false }) {
-                        listOf("Expense" to R.string.type_expense, "Sale" to R.string.type_sale).forEach { (v, l) ->
+                        listOf(TYPE_EXPENSE, TYPE_SALE).forEach { v ->
                             DropdownMenuItem(
-                                text = { Text(stringResource(l), fontSize = 13.sp) },
+                                text = { Text(stringResource(entryTypeLabelRes(v)), fontSize = 13.sp) },
                                 onClick = { onChanged(condition.copy(value = v)); exp = false }
                             )
                         }
@@ -1214,9 +1256,9 @@ fun FilterConditionRow(
                         placeholder = {
                             Text(
                                 when (condition.field) {
-                                    FilterField.DATE -> stringResource(R.string.date_input_pattern)
+                                    FilterField.DATE -> "MM/dd/yyyy"
                                     FilterField.AMOUNT -> "0.00"
-                                    else -> stringResource(R.string.search_placeholder)
+                                    else -> stringResource(R.string.search)
                                 },
                                 fontSize = 11.sp
                             )
