@@ -150,4 +150,26 @@
     <string name="country_guatemala">Guatemala</string>
     <string name="country_honduras">Honduras</string>
     <string name="country_ecuador">Ekwado</string>
+
+    <!-- login: account -->
+    <string name="login_email">Barua pepe</string>
+    <string name="login_email_hint">wewe@mfano.com</string>
+    <string name="login_password">Nenosiri</string>
+    <string name="login_password_hint">Angalau herufi 6</string>
+    <string name="login_sign_in">Ingia</string>
+    <string name="login_switch_to_sign_in">Una akaunti tayari? Ingia</string>
+    <string name="login_switch_to_create">Jamii mpya? Fungua akaunti</string>
+    <string name="login_error_email">Weka anwani sahihi ya barua pepe.</string>
+    <string name="login_error_password_short">Nenosiri lazima liwe na angalau herufi 6.</string>
+    <string name="login_error_email_in_use">Akaunti yenye barua pepe hii tayari ipo.</string>
+    <string name="login_error_wrong_credentials">Barua pepe au nenosiri si sahihi.</string>
+    <string name="login_error_network">Hakuna mtandao. Tafadhali jaribu tena.</string>
+    <string name="login_error_generic">Hitilafu imetokea. Tafadhali jaribu tena.</string>
+
+    <!-- login: community check + create login -->
+    <string name="not_found_title">Hatukuweza kuthibitisha jamii yako</string>
+    <string name="not_found_body">Msimbo wa kampuni, jina la jamii, au nchi haviendani na jamii iliyosajiliwa na shirika lako. Tafadhali wasiliana na msimamizi wa shirika lako.</string>
+    <string name="account_title_create">Fungua akaunti yako ya kuingia</string>
+    <string name="account_title_sign_in">Ingia</string>
+    <string name="account_create_button">Fungua Akaunti</string>
 </resources>

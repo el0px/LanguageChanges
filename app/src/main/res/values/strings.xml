@@ -150,4 +150,26 @@
     <string name="country_guatemala">Guatemala</string>
     <string name="country_honduras">Honduras</string>
     <string name="country_ecuador">Ecuador</string>
+
+    <!-- login: account -->
+    <string name="login_email">Email</string>
+    <string name="login_email_hint">you@example.com</string>
+    <string name="login_password">Password</string>
+    <string name="login_password_hint">At least 6 characters</string>
+    <string name="login_sign_in">Sign In</string>
+    <string name="login_switch_to_sign_in">Already have an account? Sign in</string>
+    <string name="login_switch_to_create">New community? Create an account</string>
+    <string name="login_error_email">Enter a valid email address.</string>
+    <string name="login_error_password_short">Password must be at least 6 characters.</string>
+    <string name="login_error_email_in_use">An account with this email already exists.</string>
+    <string name="login_error_wrong_credentials">Incorrect email or password.</string>
+    <string name="login_error_network">No internet connection. Please try again.</string>
+    <string name="login_error_generic">Something went wrong. Please try again.</string>
+
+    <!-- login: community check + create login -->
+    <string name="not_found_title">We couldn\'t verify your community</string>
+    <string name="not_found_body">The company code, community name, or country doesn\'t match a community registered with your organization. Please contact your organization administrator.</string>
+    <string name="account_title_create">Create your login</string>
+    <string name="account_title_sign_in">Sign in</string>
+    <string name="account_create_button">Create Login</string>
 </resources>

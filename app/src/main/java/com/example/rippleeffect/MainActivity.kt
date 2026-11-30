@@ -180,7 +180,14 @@ fun RippleEffectApp() {
     var selectedTab by remember { mutableIntStateOf(0) }
     var language by remember { mutableStateOf("en") }
     // false until the login screen's Continue is tapped
-    var signedIn by remember { mutableStateOf(false) }
+    // firebase remembers who signed in, so returning users skip the login screen
+    var signedIn by remember { mutableStateOf(AuthRepository.currentUser != null) }
+    // null = still checking, false = signed in but not linked to a community yet, true = ready
+    var hasCommunity by remember { mutableStateOf<Boolean?>(null) }
+    // the community verified on the first screen, waiting for its login to be made
+    var pendingCommunity by remember { mutableStateOf<Community?>(null) }
+    // shows the "contact your organization administrator" screen
+    var showNotFound by remember { mutableStateOf(false) }
     val accountingEntries = remember { mutableStateListOf<AccountingEntry>() }
     val savedReports = remember { mutableStateListOf(
         SavedReport(name = "Annual Audit", dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "John Doe", content = "Initial report content..."),
@@ -204,9 +211,37 @@ fun RippleEffectApp() {
         }
     }
 
+    // after every sign-in, check whether this account is linked to a community
+    LaunchedEffect(signedIn, pendingCommunity) {
+        val uid = AuthRepository.currentUser?.uid
+        if (!signedIn || uid == null) return@LaunchedEffect
+        hasCommunity = null
+        val linked = CommunityRepository.isLinked(uid).getOrDefault(false)
+        val pending = pendingCommunity
+        hasCommunity = when {
+            linked -> true
+            // doc step 6: connect the new login to the community from the first screen
+            pending != null -> CommunityRepository.link(uid, pending).isSuccess.also { if (!it) pendingCommunity = null }
+            else -> false
+        }
+    }
+
         ProvideAppLanguage(language) {
-            if (!signedIn) {
-                LoginScreen(onContinue = { _, _, _ -> signedIn = true })
+            if (signedIn && hasCommunity == null) {
+                LoadingScreen()
+        } else if (showNotFound) {
+            CommunityNotFoundScreen(onBack = { showNotFound = false })
+        } else if (!signedIn && pendingCommunity != null) {
+            AccountScreen(
+                community = pendingCommunity!!,
+                onSignedIn = { signedIn = true },
+                onBack = { pendingCommunity = null }
+            )
+        } else if (!signedIn || hasCommunity != true) {
+            LoginScreen(
+                onVerified = { pendingCommunity = it },
+                onNotFound = { showNotFound = true }
+            )
         } else Crossfade(targetState = lifecycleState, label = "AppTransition") { state ->
             when (state) {
                 AppLifecycle.INITIALIZING -> LoadingScreen()
@@ -215,7 +250,8 @@ fun RippleEffectApp() {
                     selectedTab = selectedTab, onTabSelected = { selectedTab = it },
                     language = language, onLanguageChange = { language = it },
                     entries = accountingEntries, reports = savedReports,
-                    submittedEntries = submittedEntries
+                    submittedEntries = submittedEntries,
+                    onSignOut = { AuthRepository.signOut(); signedIn = false; hasCommunity = null; pendingCommunity = null }
                 )
             }
         }
@@ -245,7 +281,8 @@ fun MainContent(
     onLanguageChange: (String) -> Unit,
     entries: MutableList<AccountingEntry>,
     reports: MutableList<SavedReport>,
-    submittedEntries: MutableList<SubmittedEntry>
+    submittedEntries: MutableList<SubmittedEntry>,
+    onSignOut: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var reportToEmail by remember { mutableStateOf<SavedReport?>(null) }
@@ -366,7 +403,8 @@ fun MainContent(
                         )
                     }
                 },
-                actions = { Box(Modifier.padding(end = 16.dp).size(32.dp).clip(CircleShape).background(AppColors.UserIconBg), contentAlignment = Alignment.Center) { Text("e", color = AppColors.UserIconText, fontWeight = FontWeight.Bold) } },
+                // tap the avatar to sign out (temporary until there's a profile screen)
+                actions = { Box(Modifier.padding(end = 16.dp).size(32.dp).clip(CircleShape).background(AppColors.UserIconBg).clickable { onSignOut() }, contentAlignment = Alignment.Center) { Text("e", color = AppColors.UserIconText, fontWeight = FontWeight.Bold) } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = AppColors.Surface)
             )
         },

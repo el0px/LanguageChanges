@@ -149,4 +149,25 @@
     <string name="country_honduras">Honduras</string>
     <string name="country_ecuador">Ecuador</string>
 
+    <!-- login: account -->
+    <string name="login_email">Correo electrónico</string>
+    <string name="login_email_hint">tu@ejemplo.com</string>
+    <string name="login_password">Contraseña</string>
+    <string name="login_password_hint">Al menos 6 caracteres</string>
+    <string name="login_sign_in">Iniciar Sesión</string>
+    <string name="login_switch_to_sign_in">¿Ya tiene una cuenta? Inicie sesión</string>
+    <string name="login_switch_to_create">¿Comunidad nueva? Cree una cuenta</string>
+    <string name="login_error_email">Ingrese un correo electrónico válido.</string>
+    <string name="login_error_password_short">La contraseña debe tener al menos 6 caracteres.</string>
+    <string name="login_error_email_in_use">Ya existe una cuenta con este correo.</string>
+    <string name="login_error_wrong_credentials">Correo o contraseña incorrectos.</string>
+    <string name="login_error_network">Sin conexión a internet. Intente de nuevo.</string>
+    <string name="login_error_generic">Algo salió mal. Intente de nuevo.</string>
+
+    <!-- login: community check + create login -->
+    <string name="not_found_title">No pudimos verificar su comunidad</string>
+    <string name="not_found_body">El código de empresa, el nombre de la comunidad o el país no coinciden con una comunidad registrada en su organización. Comuníquese con el administrador de su organización.</string>
+    <string name="account_title_create">Cree su inicio de sesión</string>
+    <string name="account_title_sign_in">Iniciar sesión</string>
+    <string name="account_create_button">Crear Inicio de Sesión</string>
 </resources>
