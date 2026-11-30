@@ -7,6 +7,7 @@
     <string name="logo_content_description">Ripple Effect logo</string>
     <string name="retry_message">Could not load network resources</string>
     <string name="retry">Retry</string>
+    <string name="greeting">Hello, how are you?</string>
     <string name="tab_report">Report</string>
     <string name="tab_table">Categories</string>
     <string name="send">Send</string>
