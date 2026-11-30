@@ -129,4 +129,25 @@
     <string name="back">Back</string>
     <string name="complete">Complete</string>
 
+    <!-- login -->
+    <string name="login_tagline">Empowering communities through financial tracking.</string>
+    <string name="login_accounting">ACCOUNTING</string>
+    <string name="login_welcome">Welcome!</string>
+    <string name="login_subtitle">Sign in to your community account to manage your water business.</string>
+    <string name="login_company_code">Company Code</string>
+    <string name="login_company_code_hint">Enter your organization code</string>
+    <string name="login_company_code_help">Provided by your nonprofit organization.</string>
+    <string name="login_community_name">Community Name</string>
+    <string name="login_community_name_hint">Enter your community name</string>
+    <string name="login_country">Country</string>
+    <string name="login_country_hint">Select your country</string>
+    <string name="login_continue">Continue</string>
+    <string name="login_need_help">Need help accessing your account? Contact your organization administrator.</string>
+    <string name="login_footer">Ripple Effect Accounting • Community Financial Management</string>
+    <string name="login_error_missing">Please fill in all fields.</string>
+    <string name="country_kenya">Kenya</string>
+    <string name="country_tanzania">Tanzania</string>
+    <string name="country_guatemala">Guatemala</string>
+    <string name="country_honduras">Honduras</string>
+    <string name="country_ecuador">Ecuador</string>
 </resources>

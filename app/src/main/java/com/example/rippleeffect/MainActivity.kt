@@ -179,6 +179,8 @@ fun RippleEffectApp() {
     var loadVersion by remember { mutableIntStateOf(0) }
     var selectedTab by remember { mutableIntStateOf(0) }
     var language by remember { mutableStateOf("en") }
+    // false until the login screen's Continue is tapped
+    var signedIn by remember { mutableStateOf(false) }
     val accountingEntries = remember { mutableStateListOf<AccountingEntry>() }
     val savedReports = remember { mutableStateListOf(
         SavedReport(name = "Annual Audit", dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "John Doe", content = "Initial report content..."),
@@ -202,8 +204,10 @@ fun RippleEffectApp() {
         }
     }
 
-    ProvideAppLanguage(language) {
-        Crossfade(targetState = lifecycleState, label = "AppTransition") { state ->
+        ProvideAppLanguage(language) {
+            if (!signedIn) {
+                LoginScreen(onContinue = { _, _, _ -> signedIn = true })
+        } else Crossfade(targetState = lifecycleState, label = "AppTransition") { state ->
             when (state) {
                 AppLifecycle.INITIALIZING -> LoadingScreen()
                 AppLifecycle.ERROR -> RetryScreen { loadVersion += 1 }

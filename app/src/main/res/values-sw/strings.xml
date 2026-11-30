@@ -129,4 +129,25 @@
     <string name="back">Rudi</string>
     <string name="complete">Kamilisha</string>
 
+    <!-- login -->
+    <string name="login_tagline">Kuziwezesha jamii kupitia ufuatiliaji wa fedha.</string>
+    <string name="login_accounting">UHASIBU</string>
+    <string name="login_welcome">Karibu!</string>
+    <string name="login_subtitle">Ingia kwenye akaunti ya jamii yako ili kusimamia biashara yako ya maji.</string>
+    <string name="login_company_code">Msimbo wa Kampuni</string>
+    <string name="login_company_code_hint">Weka msimbo wa shirika lako</string>
+    <string name="login_company_code_help">Hutolewa na shirika lako lisilo la kiserikali.</string>
+    <string name="login_community_name">Jina la Jamii</string>
+    <string name="login_community_name_hint">Weka jina la jamii yako</string>
+    <string name="login_country">Nchi</string>
+    <string name="login_country_hint">Chagua nchi yako</string>
+    <string name="login_continue">Endelea</string>
+    <string name="login_need_help">Unahitaji msaada kuingia kwenye akaunti yako? Wasiliana na msimamizi wa shirika lako.</string>
+    <string name="login_footer">Ripple Effect Accounting • Usimamizi wa Fedha za Jamii</string>
+    <string name="login_error_missing">Tafadhali jaza sehemu zote.</string>
+    <string name="country_kenya">Kenya</string>
+    <string name="country_tanzania">Tanzania</string>
+    <string name="country_guatemala">Guatemala</string>
+    <string name="country_honduras">Honduras</string>
+    <string name="country_ecuador">Ekwado</string>
 </resources>
