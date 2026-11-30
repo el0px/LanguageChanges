@@ -4,7 +4,7 @@ import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.tasks.await
 
-// a community the nonprofit pre-registered (doc step 5 checks against these)
+// a community the nonprofit pre-registered
 data class Community(
     val id: String,
     val orgId: String,

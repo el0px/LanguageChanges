@@ -188,6 +188,8 @@ fun RippleEffectApp() {
     var pendingCommunity by remember { mutableStateOf<Community?>(null) }
     // shows the "contact your organization administrator" screen
     var showNotFound by remember { mutableStateOf(false) }
+    // false until the email link is tapped. nothing goes to firestore before that
+    var emailVerified by remember { mutableStateOf(AuthRepository.isEmailVerified) }
     val accountingEntries = remember { mutableStateListOf<AccountingEntry>() }
     val savedReports = remember { mutableStateListOf(
         SavedReport(name = "Annual Audit", dateCreated = Date(), status = ReportStatus.COMPLETED, owner = "John Doe", content = "Initial report content..."),
@@ -212,9 +214,14 @@ fun RippleEffectApp() {
     }
 
     // after every sign-in, check whether this account is linked to a community
-    LaunchedEffect(signedIn, pendingCommunity) {
+    // verification emails go out in the app's language
+    LaunchedEffect(language) { AuthRepository.setLanguage(language) }
+
+    LaunchedEffect(signedIn, pendingCommunity, emailVerified) {
         val uid = AuthRepository.currentUser?.uid
         if (!signedIn || uid == null) return@LaunchedEffect
+        // don't check or connect anything in firestore until the email is verified
+        if (!emailVerified) return@LaunchedEffect
         hasCommunity = null
         val linked = CommunityRepository.isLinked(uid).getOrDefault(false)
         val pending = pendingCommunity
@@ -227,14 +234,20 @@ fun RippleEffectApp() {
     }
 
         ProvideAppLanguage(language) {
-            if (signedIn && hasCommunity == null) {
+            if (signedIn && !emailVerified) {
+                VerifyEmailScreen(
+                    email = AuthRepository.currentUser?.email ?: "",
+                    onVerified = { emailVerified = true },
+                    onUseDifferentAccount = { AuthRepository.signOut(); signedIn = false; hasCommunity = null }
+                )
+        } else if (signedIn && hasCommunity == null) {
                 LoadingScreen()
         } else if (showNotFound) {
             CommunityNotFoundScreen(onBack = { showNotFound = false })
         } else if (!signedIn && pendingCommunity != null) {
             AccountScreen(
                 community = pendingCommunity!!,
-                onSignedIn = { signedIn = true },
+                onSignedIn = { signedIn = true; emailVerified = AuthRepository.isEmailVerified },
                 onBack = { pendingCommunity = null }
             )
         } else if (!signedIn || hasCommunity != true) {
@@ -251,7 +264,7 @@ fun RippleEffectApp() {
                     language = language, onLanguageChange = { language = it },
                     entries = accountingEntries, reports = savedReports,
                     submittedEntries = submittedEntries,
-                    onSignOut = { AuthRepository.signOut(); signedIn = false; hasCommunity = null; pendingCommunity = null }
+                    onSignOut = { AuthRepository.signOut(); signedIn = false; hasCommunity = null; pendingCommunity = null; emailVerified = false }
                 )
             }
         }

@@ -172,4 +172,15 @@
     <string name="account_title_create">Create your login</string>
     <string name="account_title_sign_in">Sign in</string>
     <string name="account_create_button">Create Login</string>
+
+    <!-- verify email -->
+    <string name="verify_title">Check your email</string>
+    <string name="verify_body">We sent a link to %1$s. Tap the link in that email, then come back and press the button below.</string>
+    <string name="verify_spam_hint">Don\'t see it? Check your spam or junk folder.</string>
+    <string name="verify_done_button">I\'ve verified my email</string>
+    <string name="verify_not_yet">Your email isn\'t verified yet. Tap the link in the email first.</string>
+    <string name="verify_resend">Resend email</string>
+    <string name="verify_resend_wait">Resend email (%1$d)</string>
+    <string name="verify_resent">Email sent again.</string>
+    <string name="verify_different_account">Use a different email</string>
 </resources>

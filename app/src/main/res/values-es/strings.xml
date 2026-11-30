@@ -170,4 +170,15 @@
     <string name="account_title_create">Cree su inicio de sesión</string>
     <string name="account_title_sign_in">Iniciar sesión</string>
     <string name="account_create_button">Crear Inicio de Sesión</string>
+
+    <!-- verify email -->
+    <string name="verify_title">Revise su correo</string>
+    <string name="verify_body">Enviamos un enlace a %1$s. Toque el enlace en ese correo y luego regrese y presione el botón de abajo.</string>
+    <string name="verify_spam_hint">¿No lo ve? Revise su carpeta de spam o correo no deseado.</string>
+    <string name="verify_done_button">Ya verifiqué mi correo</string>
+    <string name="verify_not_yet">Su correo aún no está verificado. Primero toque el enlace del correo.</string>
+    <string name="verify_resend">Reenviar correo</string>
+    <string name="verify_resend_wait">Reenviar correo (%1$d)</string>
+    <string name="verify_resent">Correo enviado de nuevo.</string>
+    <string name="verify_different_account">Usar otro correo</string>
 </resources>
